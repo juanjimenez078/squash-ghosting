@@ -22,7 +22,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       grid-template-rows: 1fr 1fr 1fr;
-      width: min(100%, calc((100dvh - 160px) * 6.4 / 9.75));
+      width: min(100%, calc((100dvh - 220px) * 6.4 / 9.75));
       box-sizing: border-box;
       aspect-ratio: 6.4 / 9.75;   /* medidas reales de la cancha */
       background: #f0c998;
@@ -30,6 +30,8 @@
       position: relative;
     }
     .activa { background: gold; }
+    .apagada { background: #999; }
+    .linea, .cuadro { pointer-events: none; }
     .linea { position: absolute; background: red; }
     #corta { top: 55.8%; left: 0; width: 100%; height: 3px; }
     #media { top: 55.8%; left: 50%; width: 3px; bottom: 0; }
@@ -42,6 +44,12 @@
     }
     #cuadro_izq { left: 0; }
     #cuadro_der { right: 0; }
+    #config { display: flex; gap: 8px; width: 100%; }
+    #config label { flex: 1; font-size: 15px; }
+    #config input {
+      width: 100%; box-sizing: border-box;
+      height: 40px; font-size: 17px;
+    }
   </style>
 </head>
 <body>
@@ -55,6 +63,14 @@
     <div id="media" class="linea"></div>
     <div id="cuadro_izq" class="cuadro"></div>
     <div id="cuadro_der" class="cuadro"></div>
+  </div>
+  <div id="config">
+    <label>Duración (s)
+      <input id="input_duracion" type="number" value="60" min="1">
+    </label>
+    <label>Intervalo (s)
+      <input id="input_intervalo" type="number" value="3" min="0.5" step="0.5">
+    </label>
   </div>
     <div id="botones">
     <button id="boton_empezar">Empezar</button>
@@ -78,8 +94,10 @@
     const boton_parar = document.getElementById("boton_parar");
     const boton_pausar = document.getElementById("boton_pausar");
     const boton_reanudar = document.getElementById("boton_reanudar");
-    const intervalo = 3000;   // milisegundos
-    const duracion = 10000;
+    const input_intervalo = document.getElementById("input_intervalo");  
+    const input_duracion = document.getElementById("input_duracion");
+    let intervalo = 3000;
+    let duracion = 10000;
     let temporizador = null;
     let transcurrido = 0;   // ms entrenados, sin contar pausas
     let proximaZona = 0;    // en qué ms sale la siguiente zona
@@ -87,10 +105,12 @@
     let estado = "listo";   // "listo", "corriendo", "contando" o "pausado"
     let zonaActual = null;
     let cuenta = null;
+    let bloqueo = null;
 
     function zonaAlAzar() {
-      const i = Math.floor(Math.random() * zonas.length);
-      return zonas[i];
+      const encendidas = zonas.filter(z => !document.getElementById(z.id).classList.contains("apagada"));
+      const i = Math.floor(Math.random() * encendidas.length);
+      return encendidas[i];
     }
 
     function decir(texto) {
@@ -160,11 +180,58 @@
       arrancar();
     }
 
+    function leerConfiguracion() {
+      const d = Number(input_duracion.value);
+      const i = Number(input_intervalo.value);
+      
+      if (Number.isNaN(d) || d <= 0) {
+        textoZona.textContent = "Duración inválida";
+        return false;
+      }
+      if (Number.isNaN(i) || i <= 0) {
+        textoZona.textContent = "Intervalo inválido";
+        return false;
+      }
+      if (i >= d) {
+        textoZona.textContent = "El intervalo debe ser menor que la duración";
+        return false;
+      }
+      
+      const encendidas = zonas.filter(z => !document.getElementById(z.id).classList.contains("apagada"));
+      if (encendidas.length === 0) {
+        textoZona.textContent = "Enciende al menos una zona";
+        return false;
+      }
+          
+      duracion = d * 1000;
+      intervalo = i * 1000;
+
+      return true;
+    }
+
+    async function mantenerPantalla() {
+      try {
+        bloqueo = await navigator.wakeLock.request("screen");
+        if (estado === "listo") soltarPantalla();
+      } catch (e) {
+        // si el celular no lo permite, el entrenamiento sigue igual
+      }
+    }
+
+    function soltarPantalla() {
+      if (bloqueo !== null) {
+        bloqueo.release();
+        bloqueo = null;
+      }
+    }
+
     function empezar() {
       if (estado !== "listo") return;
+      if (!leerConfiguracion()) return;
+      mantenerPantalla();
       transcurrido = 0;
       proximaZona = 0;
-      cuentaRegresiva(arrancar);   // sin paréntesis en arrancar
+      cuentaRegresiva(arrancar);
     }
 
     function parar() {
@@ -176,6 +243,7 @@
       temporizador = null;  
       apagarZonas();
       textoZona.textContent = "Terminado";
+      soltarPantalla();
     }
 
     function pausar() {
@@ -195,6 +263,18 @@
     boton_parar.addEventListener("click", parar);
     boton_pausar.addEventListener("click", pausar);
     boton_reanudar.addEventListener("click", reanudar);
+    for (const z of zonas) {
+      document.getElementById(z.id).addEventListener("click", () => {
+        if (estado === "listo") {
+          document.getElementById(z.id).classList.toggle("apagada");
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && estado !== "listo") {
+        mantenerPantalla();
+      }
+    });
   </script>
 
 </body>
