@@ -22,7 +22,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       grid-template-rows: 1fr 1fr 1fr;
-      width: min(100%, calc((100dvh - 220px) * 6.4 / 9.75));
+      width: min(100%, calc((100dvh - 270px) * 6.4 / 9.75));
       box-sizing: border-box;
       aspect-ratio: 6.4 / 9.75;   /* medidas reales de la cancha */
       background: #f0c998;
@@ -44,8 +44,8 @@
     }
     #cuadro_izq { left: 0; }
     #cuadro_der { right: 0; }
-    #config { display: flex; gap: 8px; width: 100%; }
-    #config label { flex: 1; font-size: 15px; }
+    #config { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+    #config label { font-size: 15px; }
     #config input {
       width: 100%; box-sizing: border-box;
       height: 40px; font-size: 17px;
@@ -71,10 +71,16 @@
     <label>Intervalo (s)
       <input id="input_intervalo" type="number" value="3" min="0.5" step="0.5">
     </label>
+    <label>Repeticiones
+      <input id="input_reps" type="number" value="5" min="1">
+    </label>
+    <label>Descanso (s)
+      <input id="input_descanso" type="number" value="20" min="0">
+    </label>
   </div>
     <div id="botones">
     <button id="boton_empezar">Empezar</button>
-    <button id="boton_parar">Parar</button>
+    <button id="boton_parar">Terminar</button>
     <button id="boton_pausar">Pausar</button>
     <button id="boton_reanudar">Reanudar</button>
   </div>
@@ -96,13 +102,18 @@
     const boton_reanudar = document.getElementById("boton_reanudar");
     const input_intervalo = document.getElementById("input_intervalo");  
     const input_duracion = document.getElementById("input_duracion");
+    const input_reps = document.getElementById("input_reps");
+    const input_descanso = document.getElementById("input_descanso");
     let intervalo = 3000;
     let duracion = 10000;
+    let reps = 0;
+    let repActual = 0;
+    let descanso = 30000;
     let temporizador = null;
     let transcurrido = 0;   // ms entrenados, sin contar pausas
     let proximaZona = 0;    // en qué ms sale la siguiente zona
     let ultimoTick = 0;     // hora de la última revisión
-    let estado = "listo";   // "listo", "corriendo", "contando" o "pausado"
+    let estado = "listo";   // "listo", "corriendo", "contando", "descansando" o "pausado"
     let zonaActual = null;
     let cuenta = null;
     let bloqueo = null;
@@ -134,19 +145,48 @@
       decir(zona.nombre);
     }
 
+    function revisarDescanso() {
+      const faltan = Math.ceil((descanso - transcurrido) / 1000);
+      textoZona.textContent = "Descanso, faltan " + faltan + " segundos";
+      if (transcurrido >= descanso) {
+        clearInterval(temporizador);
+        temporizador = null;
+        repActual += 1;
+        transcurrido = 0;
+        proximaZona = 0;
+        cuentaRegresiva(arrancar);
+      }
+    }
+    
     function tick() {
       const ahora = performance.now();
       transcurrido += ahora - ultimoTick;
       ultimoTick = ahora;
 
+      if (estado === "descansando") {
+        revisarDescanso();
+        return;
+      }
+
       if (transcurrido >= duracion) {
-        parar();
+        if (repActual < reps) {
+          iniciarDescanso();
+        } else {
+          parar();
+        }
         return;
       }
       if (transcurrido >= proximaZona) {
         mostrarZona();
         proximaZona += intervalo;
       }
+    }
+
+    function iniciarDescanso() {
+      estado = "descansando";
+      transcurrido = 0;
+      apagarZonas();
+      decir("Rest");
     }
 
     function cuentaRegresiva(despues) {
@@ -183,6 +223,8 @@
     function leerConfiguracion() {
       const d = Number(input_duracion.value);
       const i = Number(input_intervalo.value);
+      const r = Number(input_reps.value);
+      const p = Number(input_descanso.value);
       
       if (Number.isNaN(d) || d <= 0) {
         textoZona.textContent = "Duración inválida";
@@ -190,6 +232,14 @@
       }
       if (Number.isNaN(i) || i <= 0) {
         textoZona.textContent = "Intervalo inválido";
+        return false;
+      }
+      if (Number.isNaN(r) || !Number.isInteger(r) || r <= 0) {
+        textoZona.textContent = "Repeticiones inválidas";
+        return false;
+      }
+      if (Number.isNaN(p) || p <= 0) {
+        textoZona.textContent = "Descanso inválido";
         return false;
       }
       if (i >= d) {
@@ -202,9 +252,11 @@
         textoZona.textContent = "Enciende al menos una zona";
         return false;
       }
-          
+      
       duracion = d * 1000;
       intervalo = i * 1000;
+      reps = r;
+      descanso = p * 1000;
 
       return true;
     }
@@ -231,6 +283,7 @@
       mantenerPantalla();
       transcurrido = 0;
       proximaZona = 0;
+      repActual = 1;
       cuentaRegresiva(arrancar);
     }
 
