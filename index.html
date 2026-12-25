@@ -114,6 +114,7 @@
     let proximaZona = 0;    // en qué ms sale la siguiente zona
     let ultimoTick = 0;     // hora de la última revisión
     let estado = "listo";   // "listo", "corriendo", "contando", "descansando" o "pausado"
+    let estado_previo = null;
     let zonaActual = null;
     let cuenta = null;
     let bloqueo = null;
@@ -147,7 +148,7 @@
 
     function revisarDescanso() {
       const faltan = Math.ceil((descanso - transcurrido) / 1000);
-      textoZona.textContent = "Descanso, faltan " + faltan + " segundos";
+      textoZona.textContent = "Descanso: " + faltan + " * " + repActual + "/" + reps + " hechas";
       if (transcurrido >= descanso) {
         clearInterval(temporizador);
         temporizador = null;
@@ -300,7 +301,8 @@
     }
 
     function pausar() {
-      if (estado !== "corriendo") return;
+      if (!(estado === "corriendo" || estado === "descansando")) return;
+      estado_previo = estado;
       estado = "pausado";
       clearInterval(temporizador);
       temporizador = null;
@@ -309,7 +311,15 @@
 
     function reanudar() {
       if (estado !== "pausado") return;
-      cuentaRegresiva(continuar);
+      if (estado_previo === "corriendo") {
+        cuentaRegresiva(continuar);
+      }
+      else {
+        estado = "descansando";
+        ultimoTick = performance.now();
+        temporizador = setInterval(tick, 50);
+        tick();
+      }
     }
 
     boton_empezar.addEventListener("click", empezar);
