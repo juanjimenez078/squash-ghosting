@@ -22,7 +22,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       grid-template-rows: 1fr 1fr 1fr;
-      width: min(100%, calc((100dvh - 270px) * 6.4 / 9.75));
+      width: min(100%, calc((100dvh - 320px) * 6.4 / 9.75));
       box-sizing: border-box;
       aspect-ratio: 6.4 / 9.75;   /* medidas reales de la cancha */
       background: #f0c998;
@@ -74,13 +74,19 @@
     <label>Repeticiones
       <input id="input_reps" type="number" value="5" min="1">
     </label>
-    <label>Descanso (s)
+    <label>Desc. reps (s)
       <input id="input_descanso" type="number" value="20" min="0">
+    </label>
+    <label>Series
+      <input id="input_series" type="number" value="3" min="1">
+    </label>
+    <label>Desc. series (s)
+      <input id="input_descanso_series" type="number" value="60" min="0">
     </label>
   </div>
     <div id="botones">
     <button id="boton_empezar">Empezar</button>
-    <button id="boton_parar">Terminar</button>
+    <button id="boton_terminar">Terminar</button>
     <button id="boton_pausar">Pausar</button>
     <button id="boton_reanudar">Reanudar</button>
   </div>
@@ -97,18 +103,23 @@
 
     const textoZona = document.getElementById("zona");
     const boton_empezar = document.getElementById("boton_empezar");
-    const boton_parar = document.getElementById("boton_parar");
+    const boton_terminar = document.getElementById("boton_terminar");
     const boton_pausar = document.getElementById("boton_pausar");
     const boton_reanudar = document.getElementById("boton_reanudar");
     const input_intervalo = document.getElementById("input_intervalo");  
     const input_duracion = document.getElementById("input_duracion");
     const input_reps = document.getElementById("input_reps");
     const input_descanso = document.getElementById("input_descanso");
+    const input_series = document.getElementById("input_series");
+    const input_descanso_series = document.getElementById("input_descanso_series");
     let intervalo = 3000;
     let duracion = 10000;
     let reps = 0;
     let repActual = 0;
     let descanso = 30000;
+    let descansoSeries = 10000;
+    let series = 0;
+    let serieActual = 0;
     let temporizador = null;
     let transcurrido = 0;   // ms entrenados, sin contar pausas
     let proximaZona = 0;    // en qué ms sale la siguiente zona
@@ -118,6 +129,7 @@
     let zonaActual = null;
     let cuenta = null;
     let bloqueo = null;
+    let descansoActual = 0;
 
     function zonaAlAzar() {
       const encendidas = zonas.filter(z => !document.getElementById(z.id).classList.contains("apagada"));
@@ -131,7 +143,7 @@
       speechSynthesis.speak(mensaje);
     }
 
-    function apagarZonas() {
+    function quitarResaltado() {
       for (const z of zonas) {
         document.getElementById(z.id).classList.remove("activa");
       }
@@ -140,19 +152,30 @@
     function mostrarZona() {
       const zona = zonaAlAzar();
       zonaActual = zona;
-      apagarZonas();
+      quitarResaltado();
       document.getElementById(zona.id).classList.add("activa");
       textoZona.textContent = zona.nombre;
       decir(zona.nombre);
     }
 
     function revisarDescanso() {
-      const faltan = Math.ceil((descanso - transcurrido) / 1000);
-      textoZona.textContent = "Descanso: " + faltan + " * " + repActual + "/" + reps + " hechas";
-      if (transcurrido >= descanso) {
+      const faltan = Math.ceil((descansoActual - transcurrido) / 1000);
+      if (repActual < reps){
+        textoZona.textContent = "Descanso: " + faltan + " * " + "Repeticiones: " + repActual + "/" + reps;
+      }
+      else {
+        textoZona.textContent = "Descanso: " + faltan + " * " + "Series: " + serieActual + "/" + series;
+      }
+      if (transcurrido >= descansoActual) {
         clearInterval(temporizador);
         temporizador = null;
-        repActual += 1;
+        if (repActual < reps) {
+          repActual += 1;
+        }
+        else {
+          repActual = 1;
+          serieActual += 1;
+        }
         transcurrido = 0;
         proximaZona = 0;
         cuentaRegresiva(arrancar);
@@ -171,9 +194,13 @@
 
       if (transcurrido >= duracion) {
         if (repActual < reps) {
-          iniciarDescanso();
-        } else {
-          parar();
+          iniciarDescanso(descanso);           // descanso corto
+        }
+        else if (serieActual < series) {
+          iniciarDescanso(descansoSeries);     // descanso largo
+        } 
+        else {
+          terminar();
         }
         return;
       }
@@ -183,10 +210,11 @@
       }
     }
 
-    function iniciarDescanso() {
+    function iniciarDescanso(ms) {
+      descansoActual = ms;
       estado = "descansando";
       transcurrido = 0;
-      apagarZonas();
+      quitarResaltado();
       decir("Rest");
     }
 
@@ -226,6 +254,8 @@
       const i = Number(input_intervalo.value);
       const r = Number(input_reps.value);
       const p = Number(input_descanso.value);
+      const s = Number(input_series.value);
+      const ps = Number(input_descanso_series.value);
       
       if (Number.isNaN(d) || d <= 0) {
         textoZona.textContent = "Duración inválida";
@@ -247,10 +277,17 @@
         textoZona.textContent = "El intervalo debe ser menor que la duración";
         return false;
       }
-      
       const encendidas = zonas.filter(z => !document.getElementById(z.id).classList.contains("apagada"));
       if (encendidas.length === 0) {
         textoZona.textContent = "Enciende al menos una zona";
+        return false;
+      }
+      if (Number.isNaN(s) || !Number.isInteger(s) || s <= 0) {
+        textoZona.textContent = "Series inválidas";
+        return false;
+      }
+      if (Number.isNaN(ps) || ps <= 0) {
+        textoZona.textContent = "Descanso entre series inválido";
         return false;
       }
       
@@ -258,6 +295,8 @@
       intervalo = i * 1000;
       reps = r;
       descanso = p * 1000;
+      series = s;
+      descansoSeries = ps * 1000;
 
       return true;
     }
@@ -285,17 +324,18 @@
       transcurrido = 0;
       proximaZona = 0;
       repActual = 1;
+      serieActual = 1;
       cuentaRegresiva(arrancar);
     }
 
-    function parar() {
+    function terminar() {
       if (estado === "listo") return;
       estado = "listo";
       clearInterval(cuenta);
       cuenta = null;
       clearInterval(temporizador);
       temporizador = null;  
-      apagarZonas();
+      quitarResaltado();
       textoZona.textContent = "Terminado";
       soltarPantalla();
     }
@@ -323,7 +363,7 @@
     }
 
     boton_empezar.addEventListener("click", empezar);
-    boton_parar.addEventListener("click", parar);
+    boton_terminar.addEventListener("click", terminar);
     boton_pausar.addEventListener("click", pausar);
     boton_reanudar.addEventListener("click", reanudar);
     for (const z of zonas) {
